@@ -399,7 +399,7 @@ Return ONLY valid JSON in this exact format:
           userId,
           title,
           `YouTube script: ${title}`,
-          JSON.stringify({ topic, scenePrompts, thumbnailPrompt: thumbnailPromptText }),
+          JSON.stringify({ topic, script, scenePrompts, thumbnailPrompt: thumbnailPromptText }),
         ]
       );
     } catch (dbErr) {
