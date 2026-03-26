@@ -110,3 +110,17 @@ CREATE INDEX idx_pipeline_runs_status ON pipeline_runs(status);
 CREATE INDEX idx_token_usage_logs_user_id ON token_usage_logs(user_id);
 CREATE INDEX idx_token_usage_logs_pipeline_run_id ON token_usage_logs(pipeline_run_id);
 CREATE INDEX idx_token_usage_logs_created_at ON token_usage_logs(created_at);
+
+-- User projects (auto-saved when any pipeline/feature is used)
+CREATE TABLE IF NOT EXISTS projects (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    type VARCHAR(100) NOT NULL, -- 'script_generator', 'image_to_video'
+    title VARCHAR(255) NOT NULL,
+    summary TEXT,
+    metadata JSONB DEFAULT '{}',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_projects_user_id ON projects(user_id);

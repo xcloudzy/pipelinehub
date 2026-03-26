@@ -1,41 +1,56 @@
 const { Router } = require('express');
 const { authenticate } = require('../middleware/auth');
 const { deductTokens, hasEnoughTokens } = require('../services/tokenService');
+const db = require('../config/database');
 
 const router = Router();
 
 const FREE_MODELS = [
-  'meta-llama/llama-3.3-70b-instruct:free',
-  'mistralai/mistral-small-3.1-24b-instruct:free',
-  'google/gemma-3-27b-it:free',
-  'nousresearch/hermes-3-llama-3.1-405b:free',
-  'qwen/qwen3-4b:free',
   'openai/gpt-oss-120b:free',
   'openai/gpt-oss-20b:free',
-  'qwen/qwen3-coder:free',
   'nvidia/nemotron-3-super-120b-a12b:free',
+  'nvidia/nemotron-3-nano-30b-a3b:free',
+  'nvidia/nemotron-nano-9b-v2:free',
+  'nvidia/nemotron-nano-12b-v2-vl:free',
+  'minimax/minimax-m2.5:free',
+  'arcee-ai/trinity-mini:free',
+  'arcee-ai/trinity-large-preview:free',
+  'z-ai/glm-4.5-air:free',
+  'qwen/qwen3-coder:free',
+  'qwen/qwen3-next-80b-a3b-instruct:free',
+  'qwen/qwen3-4b:free',
+  'stepfun/step-3.5-flash:free',
+  'liquid/lfm-2.5-1.2b-thinking:free',
+  'liquid/lfm-2.5-1.2b-instruct:free',
+  'google/gemma-3-27b-it:free',
   'google/gemma-3-12b-it:free',
   'google/gemma-3-4b-it:free',
+  'google/gemma-3n-e4b-it:free',
+  'google/gemma-3n-e2b-it:free',
+  'mistralai/mistral-small-3.1-24b-instruct:free',
+  'nousresearch/hermes-3-llama-3.1-405b:free',
+  'meta-llama/llama-3.3-70b-instruct:free',
   'meta-llama/llama-3.2-3b-instruct:free',
-  'arcee-ai/trinity-large-preview:free',
-  'stepfun/step-3.5-flash:free',
-  'z-ai/glm-4.5-air:free',
+  'cognitivecomputations/dolphin-mistral-24b-venice-edition:free',
 ];
 
 async function callAI(prompt, systemPrompt = '') {
   const KIRO_URL = process.env.KIRO_GATEWAY_URL || 'http://localhost:8000/v1';
   const KIRO_KEY = process.env.KIRO_API_KEY || '';
-  const primaryModel = process.env.LLM_MODEL;
-  const models = primaryModel ? [primaryModel, ...FREE_MODELS.filter(m => m !== primaryModel)] : FREE_MODELS;
+  const primaryModel = process.env.LLM_MODEL || FREE_MODELS[0];
 
-  let lastError;
-  for (const model of models) {
+  const allModels = [primaryModel, ...FREE_MODELS.filter(m => m !== primaryModel)];
+
+  const lastErrors = [];
+  for (const model of allModels) {
     try {
       const response = await fetch(`${KIRO_URL}/chat/completions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${KIRO_KEY}`,
+          'HTTP-Referer': 'https://pipelinehub.app',
+          'X-Title': 'PipelineHub',
         },
         body: JSON.stringify({
           model,
@@ -47,32 +62,72 @@ async function callAI(prompt, systemPrompt = '') {
         }),
       });
 
-      if (response.status === 429 || response.status === 404) {
-        const errBody = await response.text();
-        console.warn(`Model ${model} unavailable (${response.status}), trying next...`);
-        lastError = new Error(`${model}: ${response.status}`);
+      const rawText = await response.text();
+
+      let data;
+      try { data = JSON.parse(rawText); } catch {
+        console.warn(`[AI] ${model} → non-JSON, skipping`);
         continue;
       }
 
       if (!response.ok) {
-        const errBody = await response.text();
-        throw new Error(`AI API error: ${response.status} ${response.statusText} - ${errBody}`);
-      }
-
-      const data = await response.json();
-      console.log(`AI response from model: ${model}`);
-      return data.choices[0].message.content;
-    } catch (error) {
-      if (error.message.includes('429') || error.message.includes('404')) {
-        lastError = error;
+        const errMsg = `${model} → ${response.status}: ${data?.error?.message || rawText.slice(0, 150)}`;
+        console.warn(`[AI] ${errMsg}`);
+        lastErrors.push(errMsg);
         continue;
       }
-      throw error;
+
+      // Handle thinking models that wrap content in <think> tags
+      let content = data.choices?.[0]?.message?.content || data.choices?.[0]?.message?.reasoning;
+      if (content) {
+        content = content.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+      }
+
+      if (!content) {
+        console.warn(`[AI] ${model} → empty content, skipping`);
+        lastErrors.push(`${model} → empty content`);
+        continue;
+      }
+
+      console.log(`[AI] ✓ responded: ${model}`);
+      return content;
+    } catch (err) {
+      console.warn(`[AI] ${model} → threw: ${err.message}`);
+      lastErrors.push(`${model} → ${err.message}`);
     }
   }
 
-  throw lastError || new Error('All AI models are currently unavailable. Please try again later.');
+  const summary = lastErrors.slice(0, 3).join(' | ');
+  throw new Error(`All AI models failed: ${summary}`);
 }
+
+// GET /api/script-pipeline/debug — test AI connectivity
+router.get('/debug', authenticate, async (req, res) => {
+  const KIRO_URL = process.env.KIRO_GATEWAY_URL || 'http://localhost:8000/v1';
+  const KIRO_KEY = process.env.KIRO_API_KEY || '';
+  const model = FREE_MODELS[0];
+
+  try {
+    const response = await fetch(`${KIRO_URL}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${KIRO_KEY}`,
+        'HTTP-Referer': 'https://pipelinehub.app',
+        'X-Title': 'PipelineHub',
+      },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: 'user', content: 'Say "ok".' }],
+        temperature: 0.1,
+      }),
+    });
+    const rawText = await response.text();
+    res.json({ status: response.status, ok: response.ok, model, raw: rawText.slice(0, 300) });
+  } catch (err) {
+    res.json({ error: err.message });
+  }
+});
 
 // POST /api/script-pipeline/generate
 router.post('/generate', authenticate, async (req, res) => {
@@ -81,19 +136,20 @@ router.post('/generate', authenticate, async (req, res) => {
     const userId = req.user.id;
 
     if (!topic && !youtubeLink) {
-      return res.status(400).json({
-        success: false,
-        error: 'Topic or YouTube link is required',
-      });
+      return res.status(400).json({ success: false, error: 'Topic or YouTube link is required' });
     }
 
-    // Check token balance (100 tokens for script generation)
-    const hasTokens = await hasEnoughTokens(userId, 100);
+    // Check token balance
+    let hasTokens;
+    try {
+      hasTokens = await hasEnoughTokens(userId, 100);
+    } catch (dbErr) {
+      console.error('[generate] token check failed:', dbErr.message);
+      return res.status(500).json({ success: false, error: `Token check failed: ${dbErr.message}` });
+    }
+
     if (!hasTokens) {
-      return res.status(402).json({
-        success: false,
-        error: 'Insufficient tokens. Please upgrade your plan.',
-      });
+      return res.status(402).json({ success: false, error: 'Insufficient tokens. Please upgrade your plan.' });
     }
 
     // Build prompt
@@ -333,6 +389,22 @@ Return ONLY valid JSON in this exact format:
 
     // Deduct tokens
     await deductTokens(userId, 150, 'script_finalization', { topic });
+
+    // Auto-save project
+    try {
+      await db.query(
+        `INSERT INTO projects (user_id, type, title, summary, metadata)
+         VALUES ($1, 'script_generator', $2, $3, $4)`,
+        [
+          userId,
+          title,
+          `YouTube script: ${title}`,
+          JSON.stringify({ topic, scenePrompts, thumbnailPrompt: thumbnailPromptText }),
+        ]
+      );
+    } catch (dbErr) {
+      console.error('Failed to save project:', dbErr);
+    }
 
     res.json({
       success: true,

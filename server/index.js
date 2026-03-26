@@ -9,6 +9,7 @@ const subscriptionRoutes = require('./routes/subscriptions');
 const usageRoutes = require('./routes/usage');
 const scriptPipelineRoutes = require('./routes/scriptPipeline');
 const imageToVideoRoutes = require('./routes/imageToVideo');
+const projectRoutes = require('./routes/projects');
 const stripeService = require('./services/stripeService');
 
 const app = express();
@@ -45,6 +46,7 @@ app.use('/api/subscriptions', subscriptionRoutes);
 app.use('/api/usage', usageRoutes);
 app.use('/api/script-pipeline', scriptPipelineRoutes);
 app.use('/api/image-to-video', imageToVideoRoutes);
+app.use('/api/projects', projectRoutes);
 
 // 404 handler
 app.use((req, res) => {

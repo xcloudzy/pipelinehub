@@ -23,6 +23,7 @@ interface PipelineState {
 }
 
 export default function ScriptGeneratorPage() {
+  const API = 'http://localhost:3000/api';
   const [state, setState] = useState<PipelineState>({
     step: 'input',
     topic: '',
@@ -51,7 +52,7 @@ export default function ScriptGeneratorPage() {
 
     try {
       // Call API to generate script
-      const response = await fetch('/api/script-pipeline/generate', {
+      const response = await fetch(`${API}/script-pipeline/generate`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -64,7 +65,9 @@ export default function ScriptGeneratorPage() {
         }),
       });
 
-      const data = await response.json();
+      const text = await response.text();
+      let data: any;
+      try { data = JSON.parse(text); } catch { throw new Error(text.slice(0, 200) || 'Server error'); }
 
       if (!response.ok) {
         throw new Error(data.error || 'Failed to generate script');
@@ -91,7 +94,7 @@ export default function ScriptGeneratorPage() {
     setState(prev => ({ ...prev, step: 'reviewing' }));
 
     try {
-      const response = await fetch('/api/script-pipeline/review', {
+      const reviewResponse = await fetch(`${API}/script-pipeline/review`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -103,15 +106,17 @@ export default function ScriptGeneratorPage() {
         }),
       });
 
-      const data = await response.json();
+      const reviewText = await reviewResponse.text();
+      let reviewData: any;
+      try { reviewData = JSON.parse(reviewText); } catch { throw new Error(reviewText.slice(0, 200) || 'Server error'); }
 
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to review script');
+      if (!reviewResponse.ok) {
+        throw new Error(reviewData.error || 'Failed to review script');
       }
 
       setState(prev => ({
         ...prev,
-        review: data.review,
+        review: reviewData.review,
         step: 'decision',
         iterationCount: prev.iterationCount + 1,
       }));
@@ -133,7 +138,7 @@ export default function ScriptGeneratorPage() {
     setState(prev => ({ ...prev, step: 'writing' }));
 
     try {
-      const response = await fetch('/api/script-pipeline/regenerate', {
+      const response = await fetch(`${API}/script-pipeline/regenerate`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -148,7 +153,9 @@ export default function ScriptGeneratorPage() {
         }),
       });
 
-      const data = await response.json();
+      const regenText = await response.text();
+      let data: any;
+      try { data = JSON.parse(regenText); } catch { throw new Error(regenText.slice(0, 200) || 'Server error'); }
 
       if (!response.ok) {
         throw new Error(data.error || 'Failed to regenerate script');
@@ -175,7 +182,7 @@ export default function ScriptGeneratorPage() {
     setState(prev => ({ ...prev, step: 'generating-prompts' }));
 
     try {
-      const response = await fetch('/api/script-pipeline/finalize', {
+      const response = await fetch(`${API}/script-pipeline/finalize`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -187,17 +194,19 @@ export default function ScriptGeneratorPage() {
         }),
       });
 
-      const data = await response.json();
+      const finalText = await response.text();
+      let finalData: any;
+      try { finalData = JSON.parse(finalText); } catch { throw new Error(finalText.slice(0, 200) || 'Server error'); }
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to generate prompts');
+        throw new Error(finalData.error || 'Failed to generate prompts');
       }
 
       setState(prev => ({
         ...prev,
-        scenePrompts: data.scenePrompts,
-        title: data.title,
-        thumbnailPrompt: data.thumbnailPrompt,
+        scenePrompts: finalData.scenePrompts,
+        title: finalData.title,
+        thumbnailPrompt: finalData.thumbnailPrompt,
         step: 'complete',
       }));
     } catch (err: any) {

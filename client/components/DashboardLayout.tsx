@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 
 const navItems = [
   { href: '/dashboard', label: 'Dashboard', icon: '🏠' },
+  { href: '/dashboard/projects', label: 'Projects', icon: '📁' },
   { href: '/dashboard/script-generator', label: 'Script Generator', icon: '✍️' },
   { href: '/dashboard/image-to-video', label: 'Image to Video', icon: '🎬' },
   { href: '/dashboard/usage', label: 'Usage', icon: '📊' },

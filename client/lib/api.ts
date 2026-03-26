@@ -1,6 +1,6 @@
 import axios from 'axios'
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || '/api'
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api'
 
 const api = axios.create({
   baseURL: API_URL,
@@ -53,6 +53,7 @@ export const pipelines = {
   getOne: (id: number) => api.get(`/pipelines/${id}`),
   create: (data: { pipeline_type_id: number; name: string; config: any }) =>
     api.post('/pipelines', data),
+  delete: (id: number) => api.delete(`/pipelines/${id}`),
   run: (id: number, inputData: any) =>
     api.post(`/pipelines/${id}/run`, { input_data: inputData }),
   getRuns: (id: number) => api.get(`/pipelines/${id}/runs`),
@@ -64,6 +65,12 @@ export const usage = {
   getHistory: (limit?: number, offset?: number) =>
     api.get('/usage/history', { params: { limit, offset } }),
   getDaily: (days?: number) => api.get('/usage/daily', { params: { days } }),
+}
+
+export const projects = {
+  getAll: () => api.get('/projects'),
+  getOne: (id: number) => api.get(`/projects/${id}`),
+  delete: (id: number) => api.delete(`/projects/${id}`),
 }
 
 export default api

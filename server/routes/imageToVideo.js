@@ -6,6 +6,8 @@ const fs = require('fs');
 const { exec } = require('child_process');
 const util = require('util');
 const execPromise = util.promisify(exec);
+const { authenticate } = require('../middleware/auth');
+const db = require('../config/database');
 
 // Make sure upload dirs exist
 const UPLOADS_DIR = path.join(__dirname, '../../uploads');
@@ -30,7 +32,7 @@ const upload = multer({ storage });
 // In-memory job store
 const jobs = new Map();
 
-router.post('/', upload.array('images'), async (req, res) => {
+router.post('/', authenticate, upload.array('images'), async (req, res) => {
   try {
     const files = req.files;
     if (!files || files.length === 0) {
@@ -60,7 +62,7 @@ router.post('/', upload.array('images'), async (req, res) => {
         id: i,
         originalName: file.originalname,
         path: newPath,
-        status: 'pending', // pending, processing, done, error
+        status: 'pending',
         outputFile: null
       };
     });
@@ -70,14 +72,14 @@ router.post('/', upload.array('images'), async (req, res) => {
       total: jobFiles.length,
       completed: 0,
       files: jobFiles,
-      status: 'processing', // processing, done, error
+      status: 'processing',
       finalVideo: null,
       progress: 0,
     };
     jobs.set(jobId, jobState);
 
     // Start background processing
-    processJob(jobId, jobState, { aspectRatio, motionType, intensity, speed, duration, saveClips, mergeVideo, jobDir });
+    processJob(jobId, jobState, { aspectRatio, motionType, intensity, speed, duration, saveClips, mergeVideo, jobDir, userId: req.user.id });
 
     res.json({ jobId });
   } catch (error) {
@@ -208,6 +210,25 @@ async function processJob(jobId, jobState, config) {
 
     jobState.status = 'done';
     jobState.progress = 100;
+
+    // Auto-save project
+    if (config.userId) {
+      try {
+        const imageCount = jobState.files.length;
+        await db.query(
+          `INSERT INTO projects (user_id, type, title, summary, metadata)
+           VALUES ($1, 'image_to_video', $2, $3, $4)`,
+          [
+            config.userId,
+            `Image to Video — ${new Date().toLocaleDateString()}`,
+            `Converted ${imageCount} image${imageCount !== 1 ? 's' : ''} to video`,
+            JSON.stringify({ jobId: config.jobId || jobState.id, imageCount, aspectRatio: config.aspectRatio, motionType: config.motionType }),
+          ]
+        );
+      } catch (dbErr) {
+        console.error('Failed to save project:', dbErr);
+      }
+    }
   } catch (globalErr) {
     console.error('Global job error:', globalErr);
     jobState.status = 'error';

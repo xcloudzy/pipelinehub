@@ -236,4 +236,28 @@ router.get('/runs/:runId', async (req, res) => {
   }
 });
 
+/**
+ * DELETE /api/pipelines/:id
+ * Soft-delete a pipeline
+ */
+router.delete('/:id', async (req, res) => {
+  try {
+    const result = await db.query(
+      `UPDATE pipelines SET active = false, updated_at = NOW()
+       WHERE id = $1 AND user_id = $2 AND active = true
+       RETURNING id`,
+      [req.params.id, req.user.id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Pipeline not found' });
+    }
+
+    res.json({ message: 'Pipeline deleted successfully' });
+  } catch (error) {
+    console.error('Error deleting pipeline:', error);
+    res.status(500).json({ error: 'Failed to delete pipeline' });
+  }
+});
+
 module.exports = router;
