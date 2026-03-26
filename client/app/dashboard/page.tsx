@@ -4,11 +4,33 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
 
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000/api';
+
+const severityStyles: Record<string, string> = {
+  info: 'bg-blue-50 border-blue-300 text-blue-900',
+  warning: 'bg-yellow-50 border-yellow-300 text-yellow-900',
+  critical: 'bg-red-50 border-red-300 text-red-900',
+};
+
+const severityIconColor: Record<string, string> = {
+  info: 'text-blue-500',
+  warning: 'text-yellow-500',
+  critical: 'text-red-500',
+};
+
+interface Announcement {
+  id: number;
+  title: string;
+  body: string;
+  severity: 'info' | 'warning' | 'critical';
+}
+
 export default function DashboardPage() {
   const router = useRouter();
   const [user, setUser] = useState<any>(null);
   const [subscription, setSubscription] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -18,7 +40,24 @@ export default function DashboardPage() {
     }
 
     fetchDashboardData();
+    fetchAnnouncements();
   }, []);
+
+  const fetchAnnouncements = async () => {
+    try {
+      const res = await fetch(`${API_URL}/announcements/active`);
+      if (res.ok) {
+        const data = await res.json();
+        setAnnouncements(data);
+      }
+    } catch (error) {
+      console.error('Failed to fetch announcements:', error);
+    }
+  };
+
+  const dismissAnnouncement = (id: number) => {
+    setAnnouncements((prev) => prev.filter((a) => a.id !== id));
+  };
 
   const fetchDashboardData = async () => {
     try {
@@ -63,6 +102,50 @@ export default function DashboardPage() {
   return (
     <DashboardLayout>
       <div className="p-8">
+        {/* Announcements */}
+        {announcements.length > 0 && (
+          <div className="mb-6 space-y-3">
+            {announcements.map((announcement) => (
+              <div
+                key={announcement.id}
+                className={`border rounded-lg p-4 flex items-start gap-4 ${severityStyles[announcement.severity]}`}
+              >
+                <svg
+                  className={`w-6 h-6 flex-shrink-0 ${severityIconColor[announcement.severity]}`}
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                  />
+                </svg>
+                <div className="flex-1">
+                  <h3 className="font-semibold mb-1">{announcement.title}</h3>
+                  <p className="text-sm">{announcement.body}</p>
+                </div>
+                <button
+                  onClick={() => dismissAnnouncement(announcement.id)}
+                  className="text-gray-500 hover:text-gray-700 flex-shrink-0"
+                  aria-label="Dismiss announcement"
+                >
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M6 18L18 6M6 6l12 12"
+                    />
+                  </svg>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Header */}
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-gray-900 mb-2">

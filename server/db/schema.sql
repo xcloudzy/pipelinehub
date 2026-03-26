@@ -6,6 +6,9 @@ CREATE TABLE users (
     email VARCHAR(255) UNIQUE NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     name VARCHAR(255),
+    role VARCHAR(50) NOT NULL DEFAULT 'normal_user',
+    banned_at TIMESTAMP,
+    ban_reason TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -124,3 +127,39 @@ CREATE TABLE IF NOT EXISTS projects (
 );
 
 CREATE INDEX IF NOT EXISTS idx_projects_user_id ON projects(user_id);
+
+-- Indexes for users role and ban status
+CREATE INDEX idx_users_role ON users(role);
+CREATE INDEX idx_users_banned_at ON users(banned_at);
+
+-- Audit log (immutable — no UPDATE/DELETE granted to app user)
+CREATE TABLE audit_logs (
+  id SERIAL PRIMARY KEY,
+  admin_user_id INTEGER NOT NULL REFERENCES users(id),
+  action_type VARCHAR(100) NOT NULL,
+  target_entity VARCHAR(100) NOT NULL,
+  target_entity_id INTEGER,
+  before_state JSONB,
+  after_state JSONB,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_audit_logs_admin_user_id ON audit_logs(admin_user_id);
+CREATE INDEX idx_audit_logs_action_type ON audit_logs(action_type);
+CREATE INDEX idx_audit_logs_created_at ON audit_logs(created_at);
+
+-- Platform announcements
+CREATE TABLE announcements (
+  id SERIAL PRIMARY KEY,
+  title VARCHAR(255) NOT NULL,
+  body TEXT NOT NULL,
+  severity VARCHAR(20) NOT NULL CHECK (severity IN ('info', 'warning', 'critical')),
+  active BOOLEAN NOT NULL DEFAULT true,
+  expires_at TIMESTAMP,
+  created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_announcements_active ON announcements(active);
+CREATE INDEX idx_announcements_expires_at ON announcements(expires_at);

@@ -20,7 +20,7 @@ const authenticate = async (req, res, next) => {
 
     // Get user from database
     const result = await db.query(
-      'SELECT id, email, name, created_at FROM users WHERE id = $1',
+      'SELECT id, email, name, role, banned_at, ban_reason, created_at FROM users WHERE id = $1',
       [decoded.userId]
     );
 
@@ -28,8 +28,15 @@ const authenticate = async (req, res, next) => {
       return res.status(401).json({ error: 'User not found' });
     }
 
+    const user = result.rows[0];
+
+    // Reject banned users
+    if (user.banned_at !== null) {
+      return res.status(403).json({ error: 'Account banned', reason: user.ban_reason });
+    }
+
     // Attach user to request
-    req.user = result.rows[0];
+    req.user = user;
     next();
   } catch (error) {
     if (error.name === 'JsonWebTokenError') {
@@ -74,7 +81,19 @@ const requireSubscription = async (req, res, next) => {
   }
 };
 
+/**
+ * Admin authorization middleware
+ * Requires authenticate to run first; rejects non-super_admin users
+ */
+const requireAdmin = (req, res, next) => {
+  if (req.user?.role !== 'super_admin') {
+    return res.status(403).json({ error: 'Admin access required' });
+  }
+  next();
+};
+
 module.exports = {
   authenticate,
   requireSubscription,
+  requireAdmin,
 };

@@ -9,7 +9,9 @@
     "worker": "node server/services/pipelineWorker.js",
     "dev:worker": "nodemon server/services/pipelineWorker.js",
     "migrate": "node server/db/migrate.js",
-    "seed": "node server/db/seed.js"
+    "seed": "node server/db/seed.js",
+    "test": "jest --runInBand",
+    "test:run": "jest --runInBand --forceExit"
   },
   "keywords": [
     "pipeline",
@@ -35,6 +37,8 @@
     "stripe": "^14.5.0"
   },
   "devDependencies": {
+    "fast-check": "^4.6.0",
+    "jest": "^30.3.0",
     "nodemon": "^3.0.2"
   }
 }

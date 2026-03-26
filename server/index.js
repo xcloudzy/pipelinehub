@@ -11,6 +11,8 @@ const scriptPipelineRoutes = require('./routes/scriptPipeline');
 const imageToVideoRoutes = require('./routes/imageToVideo');
 const projectRoutes = require('./routes/projects');
 const stripeService = require('./services/stripeService');
+const adminRouter = require('./routes/admin/index');
+const announcementsRoutes = require('./routes/announcements');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -47,6 +49,12 @@ app.use('/api/usage', usageRoutes);
 app.use('/api/script-pipeline', scriptPipelineRoutes);
 app.use('/api/image-to-video', imageToVideoRoutes);
 app.use('/api/projects', projectRoutes);
+
+// Public routes
+app.use('/api/announcements', announcementsRoutes);
+
+// Admin routes (protected by authenticate + requireAdmin at router level)
+app.use('/api/admin', adminRouter);
 
 // 404 handler
 app.use((req, res) => {

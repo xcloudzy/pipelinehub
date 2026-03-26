@@ -31,9 +31,9 @@ router.post('/register', async (req, res) => {
     // Hash password
     const passwordHash = await bcrypt.hash(password, 10);
 
-    // Create user
+    // Create user (role explicitly set to normal_user)
     const result = await db.query(
-      'INSERT INTO users (email, password_hash, name) VALUES ($1, $2, $3) RETURNING id, email, name, created_at',
+      "INSERT INTO users (email, password_hash, name, role) VALUES ($1, $2, $3, 'normal_user') RETURNING id, email, name, created_at",
       [email, passwordHash, name]
     );
 
@@ -97,7 +97,7 @@ router.post('/login', async (req, res) => {
 
     // Get user
     const result = await db.query(
-      'SELECT id, email, name, password_hash, created_at FROM users WHERE email = $1',
+      'SELECT id, email, name, password_hash, role, created_at FROM users WHERE email = $1',
       [email]
     );
 
@@ -126,6 +126,7 @@ router.post('/login', async (req, res) => {
         id: user.id,
         email: user.email,
         name: user.name,
+        role: user.role,
         created_at: user.created_at,
       },
       token,
