@@ -39,6 +39,20 @@ router.post('/register', async (req, res) => {
 
     const user = result.rows[0];
 
+    // Auto-assign Starter plan subscription
+    const planResult = await db.query("SELECT id, tokens_per_month FROM plans WHERE name = 'Starter' LIMIT 1");
+    if (planResult.rows.length > 0) {
+      const plan = planResult.rows[0];
+      const now = new Date();
+      const cycleEnd = new Date(now);
+      cycleEnd.setMonth(cycleEnd.getMonth() + 1);
+      await db.query(
+        `INSERT INTO subscriptions (user_id, plan_id, status, tokens_limit, tokens_used, billing_cycle_start, billing_cycle_end)
+         VALUES ($1, $2, 'active', $3, 0, $4, $5)`,
+        [user.id, plan.id, plan.tokens_per_month, now, cycleEnd]
+      );
+    }
+
     // Generate JWT
     const token = jwt.sign(
       { userId: user.id, email: user.email },

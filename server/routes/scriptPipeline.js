@@ -4,38 +4,74 @@ const { deductTokens, hasEnoughTokens } = require('../services/tokenService');
 
 const router = Router();
 
-// Mock AI service - replace with actual Kiro Gateway calls
+const FREE_MODELS = [
+  'meta-llama/llama-3.3-70b-instruct:free',
+  'mistralai/mistral-small-3.1-24b-instruct:free',
+  'google/gemma-3-27b-it:free',
+  'nousresearch/hermes-3-llama-3.1-405b:free',
+  'qwen/qwen3-4b:free',
+  'openai/gpt-oss-120b:free',
+  'openai/gpt-oss-20b:free',
+  'qwen/qwen3-coder:free',
+  'nvidia/nemotron-3-super-120b-a12b:free',
+  'google/gemma-3-12b-it:free',
+  'google/gemma-3-4b-it:free',
+  'meta-llama/llama-3.2-3b-instruct:free',
+  'arcee-ai/trinity-large-preview:free',
+  'stepfun/step-3.5-flash:free',
+  'z-ai/glm-4.5-air:free',
+];
+
 async function callAI(prompt, systemPrompt = '') {
   const KIRO_URL = process.env.KIRO_GATEWAY_URL || 'http://localhost:8000/v1';
   const KIRO_KEY = process.env.KIRO_API_KEY || '';
+  const primaryModel = process.env.LLM_MODEL;
+  const models = primaryModel ? [primaryModel, ...FREE_MODELS.filter(m => m !== primaryModel)] : FREE_MODELS;
 
-  try {
-    const response = await fetch(`${KIRO_URL}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${KIRO_KEY}`,
-      },
-      body: JSON.stringify({
-        model: 'qwen3-coder-next',
-        messages: [
-          ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
-          { role: 'user', content: prompt },
-        ],
-        temperature: 0.7,
-      }),
-    });
+  let lastError;
+  for (const model of models) {
+    try {
+      const response = await fetch(`${KIRO_URL}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${KIRO_KEY}`,
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
+            { role: 'user', content: prompt },
+          ],
+          temperature: 0.7,
+        }),
+      });
 
-    if (!response.ok) {
-      throw new Error(`AI API error: ${response.statusText}`);
+      if (response.status === 429 || response.status === 404) {
+        const errBody = await response.text();
+        console.warn(`Model ${model} unavailable (${response.status}), trying next...`);
+        lastError = new Error(`${model}: ${response.status}`);
+        continue;
+      }
+
+      if (!response.ok) {
+        const errBody = await response.text();
+        throw new Error(`AI API error: ${response.status} ${response.statusText} - ${errBody}`);
+      }
+
+      const data = await response.json();
+      console.log(`AI response from model: ${model}`);
+      return data.choices[0].message.content;
+    } catch (error) {
+      if (error.message.includes('429') || error.message.includes('404')) {
+        lastError = error;
+        continue;
+      }
+      throw error;
     }
-
-    const data = await response.json();
-    return data.choices[0].message.content;
-  } catch (error) {
-    console.error('AI call failed:', error);
-    throw new Error('Failed to generate AI response');
   }
+
+  throw lastError || new Error('All AI models are currently unavailable. Please try again later.');
 }
 
 // POST /api/script-pipeline/generate
@@ -266,53 +302,34 @@ router.post('/finalize', authenticate, async (req, res) => {
       });
     }
 
-    // Generate scene prompts
-    const scenePromptsPrompt = `Based on this YouTube script, generate 5-8 scene/image prompts for visual content:
+    // Generate scene prompts, title, and thumbnail in one call
+    const finalizePrompt = `Based on this YouTube script, generate the following in a single JSON response:
 
+Topic: ${topic}
 Script:
 ${script}
 
-Generate detailed image prompts that capture key moments and concepts. Each prompt should be vivid and specific for AI image generation.
+Return ONLY valid JSON in this exact format:
+{
+  "title": "<catchy SEO-optimized YouTube title, max 60 chars>",
+  "scenePrompts": ["<vivid image prompt 1>", "<vivid image prompt 2>", "<vivid image prompt 3>", "<vivid image prompt 4>", "<vivid image prompt 5>"],
+  "thumbnailPrompt": "<detailed AI image generation prompt for YouTube thumbnail>"
+}`;
 
-Format as JSON array:
-["<prompt 1>", "<prompt 2>", ...]
-`;
+    const finalizeText = await callAI(finalizePrompt);
 
-    const scenePromptsText = await callAI(scenePromptsPrompt);
-    let scenePrompts;
+    let scenePrompts, title, thumbnailPromptText;
     try {
-      const jsonMatch = scenePromptsText.match(/\[[\s\S]*\]/);
-      scenePrompts = jsonMatch ? JSON.parse(jsonMatch[0]) : [];
+      const jsonMatch = finalizeText.match(/\{[\s\S]*\}/);
+      const parsed = JSON.parse(jsonMatch[0]);
+      scenePrompts = parsed.scenePrompts || [];
+      title = (parsed.title || topic).replace(/^["']|["']$/g, '').trim();
+      thumbnailPromptText = parsed.thumbnailPrompt || '';
     } catch {
       scenePrompts = ['Scene 1', 'Scene 2', 'Scene 3'];
+      title = topic;
+      thumbnailPromptText = `YouTube thumbnail for: ${topic}`;
     }
-
-    // Generate title
-    const titlePrompt = `Generate a catchy, SEO-optimized YouTube title for this script:
-
-Topic: ${topic}
-
-Script summary:
-${script.substring(0, 500)}...
-
-Generate ONE compelling title (max 60 characters) that will get clicks.
-`;
-
-    const title = (await callAI(titlePrompt)).trim().replace(/^["']|["']$/g, '');
-
-    // Generate thumbnail prompt
-    const thumbnailPrompt = `Generate a detailed image prompt for a YouTube thumbnail based on this script:
-
-Topic: ${topic}
-Title: ${title}
-
-Script:
-${script.substring(0, 500)}...
-
-Create a vivid, specific prompt for AI image generation that will create an eye-catching thumbnail.
-`;
-
-    const thumbnailPromptText = (await callAI(thumbnailPrompt)).trim();
 
     // Deduct tokens
     await deductTokens(userId, 150, 'script_finalization', { topic });
